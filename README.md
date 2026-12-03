@@ -66,6 +66,12 @@ node tools/build-data.js
 
 `test-chess.js` mencakup perft, SAN, rokade, en-passant, promosi, FEN roundtrip, UCI, **engine kuat returns legal move**, **mate-in-1**. `build-data.js` mencetak total + mismatch replay (`mismatchBoard/Uci/San/Turn`). Browser lokal dicek: no console error, `.piece.white`/`.piece.black` 16+16, `opacity=1`.
 
+## Kredit & Lisensi
+
+- **Engine kuat cadangan / fallback:** **Stockfish** (WASM single-thread, `stockfish-19-lite-single`) dari paket `stockfish`, **GPLv3**. Salinan lisensi: `engine/LICENSE`. Lisensi proyek ini mengikuti **GNU GPLv3**; lihat `LICENSE`. 
+- Stockfish dipakai **lokal/offline** (file `.js` + `.wasm` di `engine/`, Web Worker, tanpa CDN). Tidak butuh header COOP/COEP karena **single-thread**.
+- Buah catur: lihat Langkah 6 / kredit set buah.
+
 ## Sumber data
 `archive.zip` diekstrak ke `../extracted/`:
 - `extracted/csv/csv/Carlsen_game_info.csv`
