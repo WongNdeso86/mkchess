@@ -2,8 +2,8 @@
 'use strict';
 (function () {
   const C = window.Chess;
-  const DATA = window.MAGNUS_DATA || { positions: {}, meta: {}, games: [] };
-  const POSITIONS = DATA.positions || {};
+  let DATA = { positions: {}, meta: {} };
+  let POSITIONS = {};
 
   // ---- Magnus Kuat ----
   const RESULT_WEIGHT = 3;        // bobot hasil Magnus lebih kuat dari sekadar frekuensi
@@ -372,6 +372,18 @@
 
   // ---- init meta + Stockfish ----
   async function init() {
+    // Langkah 7: memuat data/magnus.json via fetch (server lokal wajib; bukan file://)
+    el('meta').textContent = 'Memuat data Magnus…';
+    try {
+      const resp = await fetch('data/magnus.json');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      DATA = await resp.json();
+      POSITIONS = DATA.positions || {};
+    } catch (e) {
+      DATA = { positions: {}, meta: {} }; POSITIONS = {};
+      el('meta').textContent = 'Gagal memuat data/magnus.json';
+      try { console.error('Gagal memuat data Magnus:', e && e.message ? e.message : e); } catch (_) {}
+    }
     const m = DATA.meta || {};
     el('meta').textContent = 'data: ' + (m.totalGames || 0) + ' game, ' + (m.totalMagnusMoves || 0) + ' langkah Magnus, ' + (m.uniquePositions || 0) + ' posisi unik';
     el('note').textContent = 'Catatan kejujuran: "Magnus Kuat" = langkah historis Magnus yang diverifikasi Stockfish + Stockfish saat di luar data; bukan Magnus asli; tidak ada jaminan tak terkalahkan. Skor historis 64,8% = statistik dataset (bukan kekuatan AI). Data: ' + (m.source || 'Carlsen CSV/PGN') + '.';

@@ -20,6 +20,7 @@ const CSV_DIR = path.resolve(ROOT, '..', 'extracted', 'csv', 'csv');
 const GAME_INFO = process.env.GAME_INFO_CSV || path.join(CSV_DIR, 'Carlsen_game_info.csv');
 const MOVES = process.env.MOVES_CSV || path.join(CSV_DIR, 'Carlsen_moves.csv');
 const OUT_DIR = path.join(ROOT, 'data');
+const MIN_SUPPORT = 3; // Langkah 7: buang langkah dengan count < 3
 
 // ---------- CSV ----------
 function parseCSVLine(line) {
@@ -157,12 +158,8 @@ async function main() {
         if (!positions[key]) positions[key] = [];
         positions[key].push({
           uci: uciNorm,
-          san: rec.notation || ourSan,
           score: info.score,                 // skor Magnus di game ini (1/0.5/0)
-          won: info.score === 1,             // Magnus menang di game ini
-          gameId: gid,
-          ply: i + 1,
-          magnusWhite: info.magnusColor === 'w'
+          won: info.score === 1             // Magnus menang di game ini
         });
         magnusMoves++;
       }
@@ -178,9 +175,21 @@ async function main() {
     }
   }
 
-  // 4) agregasi per (key, uci) + hitung totals
+  // 4) agregasi per (key, uci) -> FORMAT PADAT [uci,count,scoreSum,wins]; buang count < MIN_SUPPORT; buang posisi kosong
+  const compact = Object.create(null);
   let totalEntries = 0;
-  for (const key of Object.keys(positions)) totalEntries += positions[key].length;
+  for (const key of Object.keys(positions)) {
+    const agg = {};
+    for (const e of positions[key]) {
+      if (!agg[e.uci]) agg[e.uci] = { uci: e.uci, count: 0, scoreSum: 0, wins: 0 };
+      agg[e.uci].count++; agg[e.uci].scoreSum += e.score; if (e.won) agg[e.uci].wins++;
+    }
+    const arr = Object.values(agg)
+      .filter(x => x.count >= MIN_SUPPORT)
+      .map(x => [x.uci, x.count, Math.round(x.scoreSum * 100) / 100, x.wins])
+      .sort((a, b) => b[1] - a[1]);
+    if (arr.length) { compact[key] = arr; totalEntries += arr.length; }
+  }
 
   const out = {
     meta: {
@@ -188,34 +197,34 @@ async function main() {
       generatedAt: new Date().toISOString(),
       totalGames: games.size,
       totalMagnusMoves: magnusMoves,
-      uniquePositions: Object.keys(positions).length,
+      uniquePositions: Object.keys(compact).length,
       totalEntries,
+      minSupport: MIN_SUPPORT,
+      format: 'positions[key] = array of [uci, count, scoreSum, wins]',
       magnusScorePct: null,
       mismatchBoard, mismatchUci, mismatchSan, mismatchTurn,
-      note: 'Hanya langkah MAGNUS. Kunci posisi = FEN papan + giliran + rokade + en-passant (tanpa counter). probabilitas pilihan = frekuensi + skor Magnus. Fallback = engine sederhana.'
+      note: 'Hanya langkah MAGNUS. Kunci posisi = FEN papan + giliran + rokade + en-passant (tanpa counter). count>=MIN_SUPPORT. pemilihan = count + 3*scoreSum + 2*wins. Fallback = Stockfish.'
     },
-    games: [...games.values()].map(g => ({ event: g.event, site: g.site, date: g.date, round: g.round, white: g.white, black: g.black, result: g.result, eco: g.eco, magnusColor: g.magnusColor, score: g.score })),
-    positions
+    positions: compact
   };
 
-  // skor rata-rata Magnus
+  // skor rata-rata Magnus (statistik historis, BUKAN kekuatan AI)
   let scoreSum = 0; let scoreN = 0;
   for (const g of games.values()) { scoreSum += g.score; scoreN++; }
   out.meta.magnusScorePct = scoreN ? Math.round(1000 * scoreSum / scoreN) / 10 : null;
 
   const jsonPath = path.join(OUT_DIR, 'magnus.json');
-  const jsPath = path.join(OUT_DIR, 'magnus.js');
   fs.writeFileSync(jsonPath, JSON.stringify(out));
-  fs.writeFileSync(jsPath, 'window.MAGNUS_DATA = ' + JSON.stringify(out) + ';\n');
 
   console.error('---');
   console.error('totalGames=' + out.meta.totalGames);
   console.error('totalMagnusMoves=' + magnusMoves);
   console.error('uniquePositions=' + out.meta.uniquePositions);
+  console.error('totalEntries=' + totalEntries);
+  console.error('minSupport=' + MIN_SUPPORT);
   console.error('magnusScorePct=' + out.meta.magnusScorePct);
   console.error('mismatchBoard=' + mismatchBoard + ' mismatchUci=' + mismatchUci + ' mismatchSan=' + mismatchSan + ' mismatchTurn=' + mismatchTurn);
   console.error('wrote ' + jsonPath);
-  console.error('wrote ' + jsPath);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

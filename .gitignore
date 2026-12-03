@@ -1,8 +1,8 @@
 # Dependencies
 node_modules/
 
-# Output data not needed for GitHub Pages (app loads data/magnus.js)
-data/magnus.json
+# Output data not needed for GitHub Pages (app fetches data/magnus.json)
+data/magnus.js
 
 # Build/source caches
 .cache/
