@@ -247,17 +247,22 @@
     boardEl.innerHTML = '';
     const lastMove = movesSan.length ? lastMoveSquares() : null;
     for (let disp = 0; disp < 64; disp++) {
-      const idx = orientation === 'w' ? disp : (63 - disp);
+      const idx = BoardView.displayToIndex(disp, orientation);
       const sq = document.createElement('div');
       const file = idx % 8, rank = Math.floor(idx / 8);
-      const light = (file + rank) % 2 === 1;
-      sq.className = 'sq ' + (light ? 'light' : 'dark');
+      const pc = game.board[idx];
+      sq.className = BoardView.squareClassTokens({
+        light: (file + rank) % 2 === 1,
+        selected: selected === idx,
+        hint: legalForSelected.some(m => m.to === idx),
+        capture: !!pc,
+        lastmove: !!(lastMove && (lastMove.from === idx || lastMove.to === idx))
+      }).join(' ');
       sq.dataset.idx = idx;
       // koordinat
       if (orientation === 'w' ? file === 0 : file === 7) { const r = document.createElement('span'); r.className = 'coord rank'; r.textContent = String(rank + 1); sq.appendChild(r); }
       if (orientation === 'w' ? rank === 0 : rank === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = FILES[file]; sq.appendChild(f); }
 
-      const pc = game.board[idx];
       if (pc) {
         const span = document.createElement('span');
         const white = C.isWhite(pc);
@@ -267,10 +272,6 @@
         span.innerHTML = (window.PIECE_SVG && window.PIECE_SVG[svgKey]) || '';
         sq.appendChild(span);
       }
-
-      if (selected === idx) sq.classList.add('selected');
-      if (legalForSelected.some(m => m.to === idx)) sq.classList.add('hint' + (pc ? ' capture' : ''));
-      if (lastMove && (lastMove.from === idx || lastMove.to === idx)) sq.classList.add('lastmove');
 
       // klik
       sq.addEventListener('click', () => onSquareClick(idx));
