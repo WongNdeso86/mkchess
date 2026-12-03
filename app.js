@@ -141,14 +141,13 @@
 
   // ---- game over ----
   function evaluateGameOver() {
-    const lm = C.legalMoves(game);
     gameOver = false; resultText = '';
-    if (lm.length === 0) {
+    if (C.isCheckmate(game)) {
       gameOver = true;
-      if (C.isInCheck(game, game.turn)) resultText = (game.turn === userColor) ? 'Skakmat — Magnus menang.' : 'Skakmat — KAMU MENANG! 🎉';
-      else resultText = 'Seri — stalemate.';
-    } else if (C.isInsufficientMaterial(game)) { gameOver = true; resultText = 'Seri — materi tidak cukup.'; }
-    else if (game.halfmove >= 100) { gameOver = true; resultText = 'Seri — aturan 50 langkah.'; }
+      resultText = (game.turn === userColor) ? 'Skakmat — Magnus menang.' : 'Skakmat — KAMU MENANG! 🎉';
+    } else if (C.isStalemate(game)) { gameOver = true; resultText = 'Seri — stalemate.'; }
+    else if (C.isInsufficientMaterial(game)) { gameOver = true; resultText = 'Seri — materi tidak cukup.'; }
+    else if (C.isFiftyMoveRule(game)) { gameOver = true; resultText = 'Seri — aturan 50 langkah.'; }
     else if (C.isThreefoldRepetition(keys)) { gameOver = true; resultText = 'Seri — threefold repetition.'; }
   }
 

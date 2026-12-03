@@ -361,8 +361,9 @@ function isInsufficientMaterial(state) {
   return false;
 }
 
+function isFiftyMoveRule(state) { return state.halfmove >= 100; }
+
 function isThreefoldRepetition(keys) {
-  if (keys.length < 5) return false;
   const counts = {};
   for (const k of keys) { counts[k] = (counts[k] || 0) + 1; if (counts[k] >= 3) return true; }
   return false;
@@ -679,7 +680,7 @@ const Chess = {
   squareToIndex, indexToSquare, isWhite, colorOf,
   newGame, parseFEN, toFEN, boardFEN, canonicalKey, cloneState,
   isSquareAttacked, isInCheck, legalMoves, genPseudo, applyMove,
-  isCheckmate, isStalemate, isInsufficientMaterial, isThreefoldRepetition,
+  isCheckmate, isStalemate, isInsufficientMaterial, isFiftyMoveRule, isThreefoldRepetition,
   moveToUCI, moveFromUCI, moveToSAN,
   evaluate, evaluateStrong, engineMove, strongEngineMove
 };

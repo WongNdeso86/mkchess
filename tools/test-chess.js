@@ -88,6 +88,26 @@ check('selectMove variation stays in topK', outsideTopK, false);
 // 6) evals kosong -> engine
 check('selectMove evals empty', sm([{ uci: 'e7e5', count: 5, scoreSum: 0, wins: 0 }], {}, 0, { variation: false }).source, 'engine');
 
+// ---- Langkah 5: deteksi remis lengkap ----
+// stalemate
+const stalemate = Chess.parseFEN('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1');
+check('stalemate', Chess.isStalemate(stalemate), true);
+check('not checkmate stalemate', Chess.isCheckmate(stalemate), false);
+// repetisi 3x
+const repKey = Chess.canonicalKey(Chess.newGame());
+check('threefold repetition', Chess.isThreefoldRepetition([repKey, repKey, repKey]), true);
+check('not repetition', Chess.isThreefoldRepetition([repKey, repKey]), false);
+// aturan 50 langkah
+check('fifty-move rule', Chess.isFiftyMoveRule(Chess.parseFEN('4k3/8/8/8/8/8/8/4K3 w - - 100 1')), true);
+check('not fifty-move', Chess.isFiftyMoveRule(Chess.parseFEN('4k3/8/8/8/8/8/8/4K3 w - - 99 1')), false);
+// materi tidak cukup: K vs K
+check('K vs K', Chess.isInsufficientMaterial(Chess.parseFEN('4k3/8/8/8/8/8/8/4K3 w - - 0 1')), true);
+// K+N vs K
+check('K+N vs K', Chess.isInsufficientMaterial(Chess.parseFEN('4k3/8/8/8/8/8/8/4K2N w - - 0 1')), true);
+// K+B vs K+B warna kotak sama (hitam peluncur lawan putih peluncur, kotak sama)
+const kbb = Chess.parseFEN('k7/8/8/8/8/8/8/1B2K2b w - - 0 1');
+check('K+B vs K+B same color', Chess.isInsufficientMaterial(kbb), true);
+
 // engine kuat
 const strongState = Chess.parseFEN(Chess.START_FEN);
 const strongMove = Chess.strongEngineMove(strongState, { maxDepth: 3, timeMs: 800 });
