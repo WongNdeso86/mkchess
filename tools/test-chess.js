@@ -59,6 +59,35 @@ check('SAN e.p.', sanFrom(epFEN, 'e5d6'), 'exd6');
 const mateFEN = '6k1/5ppp/8/8/8/8/8/R3K3 w Q - 0 1';
 check('SAN mate', sanFrom(mateFEN, 'a1a8'), 'Ra8#');
 
+// ---- Langkah 3: selectMove pure ----
+const { selectMove } = require('../select-move.js');
+const sm = (candidates, evals, bestCp, options) => selectMove({ candidates, evals, bestCp, options });
+
+// 1) kandidat count kecil dibuang
+check('selectMove minSupport', sm([{ uci: 'e7e5', count: 2, scoreSum: 9, wins: 9 }], { e7e5: 0 }, 0, { minSupport: 3, variation: false }).source, 'engine');
+// 2) kandidat blunder dibuang (bestCp - eval > maxLossCp)
+check('selectMove maxLossCp', sm([{ uci: 'e7e5', count: 10, scoreSum: 0, wins: 0 }], { e7e5: -200 }, 0, { maxLossCp: 60, variation: false }).source, 'engine');
+// 3) semua dibuang -> engine
+check('selectMove all dropped', sm([{ uci: 'e7e5', count: 3, scoreSum: 0, wins: 0 }], {}, 0, {}).source, 'engine');
+// 4) mode deterministik memilih bobot tertinggi
+const det = sm(
+  [{ uci: 'e7e5', count: 5, scoreSum: 1, wins: 1 }, { uci: 'c7c5', count: 3, scoreSum: 0, wins: 0 }],
+  { e7e5: 0, c7c5: 0 }, 0, { variation: false }
+);
+check('selectMove deterministic best', det.uci, 'e7e5');
+check('selectMove weight', det.weight, 5 + 3 * 1 + 2 * 1);
+// 5) mode variasi tidak pernah memilih di luar topK
+const topPool = [{ uci: 'a', count: 100, scoreSum: 0, wins: 0 }, { uci: 'b', count: 50, scoreSum: 0, wins: 0 }, { uci: 'c', count: 1, scoreSum: 0, wins: 0 }];
+const evals = { a: 0, b: 0, c: 0 };
+let outsideTopK = false;
+for (let i = 0; i < 50; i++) {
+  const r = sm(topPool, evals, 0, { variation: true, topK: 2, minSupport: 1 });
+  if (r.uci !== 'a' && r.uci !== 'b') outsideTopK = true;
+}
+check('selectMove variation stays in topK', outsideTopK, false);
+// 6) evals kosong -> engine
+check('selectMove evals empty', sm([{ uci: 'e7e5', count: 5, scoreSum: 0, wins: 0 }], {}, 0, { variation: false }).source, 'engine');
+
 // engine kuat
 const strongState = Chess.parseFEN(Chess.START_FEN);
 const strongMove = Chess.strongEngineMove(strongState, { maxDepth: 3, timeMs: 800 });
