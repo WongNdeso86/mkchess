@@ -21,6 +21,7 @@
   let states = [C.cloneState(game)];
   let keys = [C.canonicalKey(game)];
   let movesSan = [];
+  let movesUci = []; // riwayat UCI dari posisi awal (untuk Stockfish repetisi)
   let movers = []; // 'w'/'b' pemilik langkah
   let userColor = 'w';
   let aiColor = 'b';
@@ -37,52 +38,104 @@
   const el = (id) => document.getElementById(id);
   const boardEl = el('board');
 
-  // ---- AI Magnus-clone ----
-  function chooseAiMove(state) {
-    const key = C.canonicalKey(state);
-    const legal = C.legalMoves(state);
-    const raw = POSITIONS[key] || [];
-    const legalUcis = new Set(legal.map(m => C.moveToUCI(m)));
+  // ---- AI Magnus-clone (hybrid Stockfish + data Magnus) ----
+  const MOVETIME_MS = 500;
+  const ENGINE_MOVETIME_MS = 1000;
+  let sfAvailable = false;
+  let aiThinking = false;
+  let thinkId = 0;
+  let variationOn = true;
 
-    // kelompokkan per langkah (uci)
+  function num(x, d) { return typeof x === 'number' && isFinite(x) ? x : (d || 0); }
+
+  // kandidat {uci,count,scoreSum,wins} dari data Magnus, hanya yang legal
+  function candidatesFor(state, key) {
+    const raw = POSITIONS[key] || [];
+    const legalUcis = new Set(C.legalMoves(state).map(m => C.moveToUCI(m)));
     const groups = {};
     for (const e of raw) {
-      if (!groups[e.uci]) groups[e.uci] = { uci: e.uci, san: e.san, count: 0, scoreSum: 0, wins: 0 };
-      const g = groups[e.uci]; g.count++; g.scoreSum += (typeof e.score === 'number' ? e.score : 0); if (e.won) g.wins++;
+      let uci, count, scoreSum, wins;
+      if (Array.isArray(e)) { uci = e[0]; count = num(e[1], 1); scoreSum = num(e[2], 0); wins = num(e[3], 0); }
+      else { uci = e.uci; count = e.count != null ? num(e.count, 1) : 1; scoreSum = num(e.scoreSum != null ? e.scoreSum : (typeof e.score === 'number' ? e.score : 0), 0); wins = num(e.wins != null ? e.wins : (e.won ? 1 : 0), 0); }
+      if (!uci || !legalUcis.has(uci)) continue;
+      if (!groups[uci]) groups[uci] = { uci, count: 0, scoreSum: 0, wins: 0 };
+      groups[uci].count += count; groups[uci].scoreSum += scoreSum; groups[uci].wins += wins;
     }
-    const candidates = Object.values(groups).filter(g => legalUcis.has(g.uci));
+    return { candidates: Object.values(groups), rawCount: raw.length };
+  }
 
-    if (candidates.length) {
-      // Magnus Kuat: probabilitas ∝ frekuensi + hasil, dengan bobot hasil naik + bonus menang.
-      // Pilih langkah tertinggi (insting menang kuat) sambil tetap kandidatnya langkah MAGNUS.
-      const weightOf = (g) => g.count + RESULT_WEIGHT * g.scoreSum + WON_BONUS * g.wins;
-      let chosen;
-      if (PICK_BEST_RETRIEVAL) {
-        chosen = candidates.reduce((a, b) => (weightOf(b) > weightOf(a) ? b : a));
-      } else {
-        const weights = candidates.map(weightOf);
-        const total = weights.reduce((a, b) => a + b, 0) || 1;
-        let r = Math.random() * total; chosen = candidates[candidates.length - 1];
-        for (let i = 0; i < candidates.length; i++) { r -= weights[i]; if (r <= 0) { chosen = candidates[i]; break; } }
+  function strongFallback(state) {
+    return C.strongEngineMove ? C.strongEngineMove(state, { maxDepth: ENGINE_DEPTH, timeMs: ENGINE_TIME_MS }) : C.engineMove(state, 4);
+  }
+
+  function scoreWeight(g) { return num(g.count, 0) + 3 * num(g.scoreSum, 0) + 2 * num(g.wins, 0); }
+
+  async function chooseAiMove(state) {
+    const key = C.canonicalKey(state);
+    const historyUci = movesUci.slice(); // riwayat dari posisi awal
+    const { candidates, rawCount } = candidatesFor(state, key);
+
+    // Jalur lama kalau Stockfish gagal dimuat
+    if (!sfAvailable || !window.SF) {
+      if (candidates.length) {
+        const chosen = candidates.reduce((a, b) => (scoreWeight(b) > scoreWeight(a) ? b : a));
+        const move = C.moveFromUCI(state, chosen.uci);
+        if (move) return { move, source: 'data', chosen, totalMatches: rawCount, key, weight: scoreWeight(chosen), evalOk: false };
       }
-      const move = C.moveFromUCI(state, chosen.uci);
-      if (move) return { move, source: 'data', chosen, totalMatches: raw.length, key, weight: weightOf(chosen) };
+      return { move: strongFallback(state), source: 'engine', totalMatches: rawCount, key, sfFallback: true };
     }
-    // di luar data Magnus → ENGINE KUAT
-    const move = (C.strongEngineMove ? C.strongEngineMove(state, { maxDepth: ENGINE_DEPTH, timeMs: ENGINE_TIME_MS }) : C.engineMove(state, 4));
-    return { move, source: 'engine', totalMatches: raw.length, key };
+
+    // 1) analisis terbaik Stockfish
+    let res1;
+    try { res1 = await window.SF.analyze({ movesUci: historyUci, multipv: 1, movetime: MOVETIME_MS }); }
+    catch (_) { res1 = { bestmove: null, lines: [] }; }
+    const bestCp = res1.lines && res1.lines[0] && typeof res1.lines[0].cp === 'number' ? res1.lines[0].cp : null;
+    let bestmove = res1.bestmove;
+
+    // 2) kalau ada kandidat: analisis kandidat terbatas
+    let evals = {};
+    if (candidates.length) {
+      const searchmoves = candidates.map(c => c.uci);
+      try {
+        const res2 = await window.SF.analyze({ movesUci: historyUci, searchmoves, multipv: candidates.length, movetime: MOVETIME_MS });
+        for (const ln of (res2.lines || [])) { if (ln.uci && typeof ln.cp === 'number') evals[ln.uci] = ln.cp; }
+      } catch (_) { evals = {}; }
+    }
+
+    // 3) SelectMove pure
+    const decision = window.SelectMove.selectMove({
+      candidates, evals, bestCp,
+      options: { minSupport: 3, maxLossCp: 60, variation: variationOn, topK: 3 }
+    });
+
+    if (decision.source === 'data') {
+      const chosen = candidates.find(c => c.uci === decision.uci) || { uci: decision.uci, count: 0, scoreSum: 0, wins: 0 };
+      const move = C.moveFromUCI(state, chosen.uci);
+      if (move) return { move, source: 'data', chosen, totalMatches: rawCount, key, weight: decision.weight, evalOk: true, cp: evals[chosen.uci], bestCp };
+    }
+
+    // 4) source engine: pakai bestmove Stockfish (movetime naik 1000)
+    let move = bestmove ? C.moveFromUCI(state, bestmove) : null;
+    if (!move) {
+      try {
+        const res3 = await window.SF.analyze({ movesUci: historyUci, multipv: 1, movetime: ENGINE_MOVETIME_MS });
+        if (res3.bestmove) move = C.moveFromUCI(state, res3.bestmove);
+      } catch (_) {}
+    }
+    if (!move) move = strongFallback(state); // jaga-jaga
+    return { move, source: 'engine', totalMatches: rawCount, key, bestCp };
   }
 
   // ---- history ----
   function pushMove(move, mover) {
     const san = C.moveToSAN(game, move);
     const next = C.applyMove(game, move);
-    movesSan.push(san); movers.push(mover); states.push(next); keys.push(C.canonicalKey(next));
+    movesSan.push(san); movesUci.push(C.moveToUCI(move)); movers.push(mover); states.push(next); keys.push(C.canonicalKey(next));
     game = next; lastSquares = { from: move.from, to: move.to };
   }
   function popOne() {
     if (states.length <= 1) return;
-    states.pop(); keys.pop(); movesSan.pop(); movers.pop(); game = states[states.length - 1];
+    states.pop(); keys.pop(); movesSan.pop(); movesUci.pop(); movers.pop(); game = states[states.length - 1];
     lastSquares = null;
   }
 
@@ -101,6 +154,7 @@
 
   // ---- langkah ----
   function applyUserMove(move) {
+    if (aiThinking) return;
     pushMove(move, userColor);
     selected = null; legalForSelected = [];
     evaluateGameOver();
@@ -108,29 +162,36 @@
     if (!gameOver && game.turn === aiColor) aiMove();
   }
 
-  function aiMove() {
-    if (gameOver || game.turn !== aiColor) return;
-    const choice = chooseAiMove(game);
-    if (!choice.move) { render(); return; }
-    const m = choice.move;
-    if (choice.source === 'data') {
-      const c = choice.chosen;
-      lastAiSource = '📚 Magnus Kuat (data): langkah ' + c.san + ' — pernah dia main ' + c.count + '× di posisi ini' +
-        ' (skor Magnus Σ' + round(c.scoreSum, 1) + ', menang ' + c.wins + '×, bobot ' + round(choice.weight || 0, 1) + '); total posisi cocok: ' + choice.totalMatches +
-        '; pilih langkah Magnus tertinggi, bias menang.';
-    } else {
-      lastAiSource = '🤖 Di luar data Magnus → ENGINE KUAT (alpha-beta + iterative deepening + quiescence + transposition table + move ordering + eval, depth ' + ENGINE_DEPTH + '/' + ENGINE_TIME_MS + 'ms). Posisi cocok di data: ' + choice.totalMatches + '.';
+  async function aiMove() {
+    if (gameOver || game.turn !== aiColor || aiThinking) return;
+    const id = ++thinkId;
+    aiThinking = true; render(); // status "Magnus berpikir…", matikan input
+    try {
+      const choice = await chooseAiMove(game);
+      if (id !== thinkId) return; // stale: undo/reset saat berpikir
+      if (!choice.move) { return; }
+      if (gameOver || game.turn !== aiColor) return;
+      const m = choice.move;
+      if (choice.source === 'data') {
+        const c = choice.chosen;
+        lastAiSource = '📚 Magnus (data, ' + (c.count || 0) + ' game, eval OK) — langkah ' + C.moveToSAN(game, m) +
+          '; skor Magnus Σ' + round(c.scoreSum || 0, 1) + ', menang ' + (c.wins || 0) + '×, bobot ' + round(choice.weight || 0, 1) +
+          '; posisi cocok: ' + choice.totalMatches + (typeof choice.cp === 'number' ? '; eval ' + choice.cp + ' cp' : '');
+      } else {
+        lastAiSource = '🤖 Stockfish' + (sfAvailable ? '' : ' (cadangan engine lama)') + ' — posisi di luar data Magnus; posisi cocok: ' + choice.totalMatches + '.';
+      }
+      pushMove(m, aiColor);
+      evaluateGameOver();
+    } finally {
+      if (id === thinkId) { aiThinking = false; render(); }
     }
-    pushMove(m, aiColor);
-    evaluateGameOver();
-    render();
   }
 
   function round(x, n) { const p = Math.pow(10, n); return Math.round(x * p) / p; }
 
   // ---- klik & drag ----
   function onSquareClick(idx) {
-    if (gameOver || game.turn !== userColor) return;
+    if (aiThinking || gameOver || game.turn !== userColor) return;
     if (selected === null) {
       const pc = game.board[idx];
       if (pc && C.colorOf(pc) === userColor) {
@@ -147,7 +208,7 @@
   }
 
   function tryMove(from, to) {
-    if (gameOver || game.turn !== userColor) return;
+    if (aiThinking || gameOver || game.turn !== userColor) return;
     const matches = C.legalMoves(game).filter(m => m.from === from && m.to === to);
     if (!matches.length) return;
     maybePromote(from, to, matches);
@@ -209,9 +270,9 @@
       // klik
       sq.addEventListener('click', () => onSquareClick(idx));
       // drag
-      if (pc && C.colorOf(pc) === userColor && !gameOver && game.turn === userColor) sq.setAttribute('draggable', 'true');
+      if (pc && C.colorOf(pc) === userColor && !gameOver && !aiThinking && game.turn === userColor) sq.setAttribute('draggable', 'true');
       sq.addEventListener('dragstart', (e) => {
-        if (gameOver || game.turn !== userColor) { e.preventDefault(); return; }
+        if (aiThinking || gameOver || game.turn !== userColor) { e.preventDefault(); return; }
         const p = game.board[idx]; if (!p || C.colorOf(p) !== userColor) { e.preventDefault(); return; }
         dragFrom = idx; try { e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {}
       });
@@ -230,6 +291,7 @@
     // status
     let status;
     if (gameOver) status = '🏁 ' + resultText;
+    else if (aiThinking) { status = 'Giliran Magnus — Magnus berpikir…'; }
     else {
       const turnName = game.turn === userColor ? 'Giliran kamu' : 'Giliran Magnus';
       const check = C.isInCheck(game, game.turn) ? ' — SKAK!' : '';
@@ -277,9 +339,10 @@
 
   // ---- reset / warna ----
   function reset(color) {
+    thinkId++; if (window.SF) window.SF.stop(); aiThinking = false; // batalkan hasil lama
     if (color) { userColor = color; aiColor = color === 'w' ? 'b' : 'w'; orientation = color; }
     game = C.newGame(); states = [C.cloneState(game)]; keys = [C.canonicalKey(game)];
-    movesSan = []; movers = []; selected = null; legalForSelected = []; gameOver = false; resultText = '';
+    movesSan = []; movesUci = []; movers = []; selected = null; legalForSelected = []; gameOver = false; resultText = '';
     lastAiSource = ''; lastSquares = null; pendingPromo = null;
     render();
     if (!gameOver && game.turn === aiColor) aiMove();
@@ -290,9 +353,9 @@
   el('chooseBlack').addEventListener('click', () => { el('start').style.display = 'none'; reset('b'); });
   el('chooseRandom').addEventListener('click', () => { el('start').style.display = 'none'; reset(Math.random() < 0.5 ? 'w' : 'b'); });
   el('newGame').addEventListener('click', () => { el('start').style.display = 'flex'; });
-  el('undo').addEventListener('click', () => { popOne(); gameOver = false; resultText = ''; selected = null; legalForSelected = []; render(); });
+  el('undo').addEventListener('click', () => { thinkId++; if (window.SF) window.SF.stop(); aiThinking = false; popOne(); gameOver = false; resultText = ''; selected = null; legalForSelected = []; render(); });
   el('reset').addEventListener('click', () => reset(userColor));
-  el('resign').addEventListener('click', () => { if (gameOver) return; gameOver = true; resultText = 'Kamu menyerah. Magnus menang.'; render(); });
+  el('resign').addEventListener('click', () => { if (gameOver) return; thinkId++; if (window.SF) window.SF.stop(); aiThinking = false; gameOver = true; resultText = 'Kamu menyerah. Magnus menang.'; render(); });
   el('flip').addEventListener('click', () => { orientation = orientation === 'w' ? 'b' : 'w'; render(); });
   el('exportPgn').addEventListener('click', () => {
     const blob = new Blob([buildPGN()], { type: 'text/plain' });
@@ -300,11 +363,23 @@
     document.body.appendChild(a); a.click(); a.remove();
   });
   el('promo').querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => choosePromo(btn.getAttribute('data-promo'))));
+  el('variation').addEventListener('change', () => { variationOn = el('variation').checked; });
 
-  // ---- init meta ----
-  const m = DATA.meta || {};
-  el('meta').textContent = 'data: ' + (m.totalGames || 0) + ' game, ' + (m.totalMagnusMoves || 0) + ' langkah Magnus, ' + (m.uniquePositions || 0) + ' posisi unik' + (m.magnusScorePct != null ? ', skor ' + m.magnusScorePct + '%' : '');
-  el('note').textContent = 'Catatan kejujuran: "Magnus Kuat" = retrieval persis langkah Magnus (bias menang) + engine kuat buatan sendiri, bukan Magnus Carlsen sungguhan; tidak menjamin tak terkalahkan & tidak menjamin kekuatan penuh Magnus. Skor historis 64,8% = statistik dataset, bukan kekuatan AI. Data: ' + (m.source || 'Carlsen CSV/PGN') + '.';
+  // ---- init meta + Stockfish ----
+  async function init() {
+    const m = DATA.meta || {};
+    el('meta').textContent = 'data: ' + (m.totalGames || 0) + ' game, ' + (m.totalMagnusMoves || 0) + ' langkah Magnus, ' + (m.uniquePositions || 0) + ' posisi unik';
+    el('note').textContent = 'Catatan kejujuran: "Magnus Kuat" = langkah historis Magnus yang diverifikasi Stockfish + Stockfish saat di luar data; bukan Magnus asli; tidak ada jaminan tak terkalahkan. Skor historis 64,8% = statistik dataset (bukan kekuatan AI). Data: ' + (m.source || 'Carlsen CSV/PGN') + '.';
+    render();
+    // Stockfish lokal (WASM single-thread). Kalau gagal, pakai engine cadangan.
+    if (window.SF) {
+      sfAvailable = await window.SF.init();
+      if (!sfAvailable) el('sfWarning').textContent = 'Stockfish gagal dimuat, memakai engine cadangan';
+    } else {
+      sfAvailable = false; el('sfWarning').textContent = 'Stockfish gagal dimuat, memakai engine cadangan';
+    }
+    render();
+  }
 
-  render();
+  init();
 })();
