@@ -224,11 +224,9 @@
     promoEl.style.display = 'flex';
     promoEl.querySelectorAll('button').forEach(btn => {
       const p = btn.getAttribute('data-promo');
-      btn.textContent = color === 'w' ? PIECES[p.toUpperCase()] : PIECES[p];
-      btn.style.opacity = '1';
-      btn.style.color = color === 'w' ? '#fff' : '#000';
-      btn.style.webkitTextStroke = color === 'w' ? '1px #000' : '1px #fff';
-      btn.style.textShadow = 'none';
+      const key = (color === 'w' ? 'w' : 'b') + p.toUpperCase();
+      btn.innerHTML = (window.PIECE_SVG && window.PIECE_SVG[key]) || '';
+      btn.style.opacity = '1'; btn.style.textShadow = 'none';
     });
   }
 
@@ -260,7 +258,15 @@
       if (orientation === 'w' ? rank === 0 : rank === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = FILES[file]; sq.appendChild(f); }
 
       const pc = game.board[idx];
-      if (pc) { const span = document.createElement('span'); span.className = 'piece ' + (C.isWhite(pc) ? 'white' : 'black'); span.textContent = PIECES[pc]; sq.appendChild(span); }
+      if (pc) {
+        const span = document.createElement('span');
+        const white = C.isWhite(pc);
+        const svgKey = (white ? 'w' : 'b') + pc.toUpperCase();
+        span.className = 'piece ' + (white ? 'white' : 'black');
+        span.style.opacity = '1'; span.style.pointerEvents = 'none';
+        span.innerHTML = (window.PIECE_SVG && window.PIECE_SVG[svgKey]) || '';
+        sq.appendChild(span);
+      }
 
       if (selected === idx) sq.classList.add('selected');
       if (legalForSelected.some(m => m.to === idx)) sq.classList.add('hint' + (pc ? ' capture' : ''));

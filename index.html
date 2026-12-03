@@ -21,10 +21,10 @@
   .sq.hint.capture::after{width:90%;height:90%;border-radius:50%;background:transparent;border:4px solid rgba(58,125,58,.6);}
   .sq .coord{position:absolute;font-size:9px;opacity:.55;pointer-events:none;}
   .sq .coord.file{right:2px;bottom:1px;} .sq .coord.rank{left:2px;top:1px;}
-  .piece{pointer-events:none;color:#000;opacity:1;}
-  /* SOLID penuh: full white / full black, tidak transparan */
-  .piece.white{color:#fff;opacity:1;-webkit-text-stroke:1.2px #000;text-shadow:none;paint-order:stroke fill;}
-  .piece.black{color:#000;opacity:1;-webkit-text-stroke:1.2px #fff;text-shadow:none;paint-order:stroke fill;}
+  .piece{pointer-events:none;opacity:1;width:85%;height:85%;display:flex;align-items:center;justify-content:center;}
+  .piece svg{width:100%;height:100%;opacity:1;}
+  /* SVG buah catur: solid, tidak transparan */
+  .piece.white,.piece.black{opacity:1;}
   aside{background:var(--panel);padding:12px;border-radius:8px;min-width:280px;max-width:420px;flex:1;}
   button{background:#3a3a3a;color:#eee;border:1px solid #555;border-radius:6px;padding:8px 12px;cursor:pointer;font-size:14px;}
   button:hover{background:#4a4a4a;} button:disabled{opacity:.5;cursor:not-allowed;}
@@ -106,6 +106,7 @@
 <script src="data/magnus.js"></script>
 <script src="stockfish-client.js"></script>
 <script src="select-move.js"></script>
+<script src="pieces.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

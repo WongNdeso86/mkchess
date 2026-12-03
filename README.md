@@ -70,7 +70,7 @@ node tools/build-data.js
 
 - **Engine kuat cadangan / fallback:** **Stockfish** (WASM single-thread, `stockfish-19-lite-single`) dari paket `stockfish`, **GPLv3**. Salinan lisensi: `engine/LICENSE`. Lisensi proyek ini mengikuti **GNU GPLv3**; lihat `LICENSE`. 
 - Stockfish dipakai **lokal/offline** (file `.js` + `.wasm` di `engine/`, Web Worker, tanpa CDN). Tidak butuh header COOP/COEP karena **single-thread**.
-- Buah catur: lihat Langkah 6 / kredit set buah.
+- **Buah catur:** set **cburnett** (Colin M.L. Burnett) dari `lichess-org/lila`, di-inline SVG di `pieces.js`, **GPLv2+** (kompatibel GPLv3). Lihat `PIECES-CREDIT.md`. Buah putih vs hitam SVG solid, tidak transparan.
 
 ## Sumber data
 `archive.zip` diekstrak ke `../extracted/`:
