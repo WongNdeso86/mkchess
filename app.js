@@ -240,53 +240,68 @@
 
   // ---- render ----
   function render() {
-    renderBoard(); renderInfo();
+    try {
+      renderBoard(); renderInfo();
+    } catch (err) {
+      console.error(err);
+      selected = null; legalForSelected = []; // reset pilihan biar tidak error berulang
+      try { renderBoard(); renderInfo(); } catch (err2) { console.error(err2); } // coba ulang maksimal 1 kali
+    }
   }
 
   function renderBoard() {
-    boardEl.innerHTML = '';
+    const frag = document.createDocumentFragment(); // bangun semua kotak, pasang sekali
     const lastMove = movesSan.length ? lastMoveSquares() : null;
     for (let disp = 0; disp < 64; disp++) {
       const idx = BoardView.displayToIndex(disp, orientation);
-      const sq = document.createElement('div');
-      const file = idx % 8, rank = Math.floor(idx / 8);
-      const pc = game.board[idx];
-      sq.className = BoardView.squareClassTokens({
-        light: (file + rank) % 2 === 1,
-        selected: selected === idx,
-        hint: legalForSelected.some(m => m.to === idx),
-        capture: !!pc,
-        lastmove: !!(lastMove && (lastMove.from === idx || lastMove.to === idx))
-      }).join(' ');
-      sq.dataset.idx = idx;
-      // koordinat
-      if (orientation === 'w' ? file === 0 : file === 7) { const r = document.createElement('span'); r.className = 'coord rank'; r.textContent = String(rank + 1); sq.appendChild(r); }
-      if (orientation === 'w' ? rank === 0 : rank === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = FILES[file]; sq.appendChild(f); }
+      let sq = document.createElement('div');
+      try {
+        const file = idx % 8, rank = Math.floor(idx / 8);
+        const pc = game.board[idx];
+        sq.className = BoardView.squareClassTokens({
+          light: (file + rank) % 2 === 1,
+          selected: selected === idx,
+          hint: legalForSelected.some(m => m.to === idx),
+          capture: !!pc,
+          lastmove: !!(lastMove && (lastMove.from === idx || lastMove.to === idx))
+        }).join(' ');
+        sq.dataset.idx = idx;
+        // koordinat
+        if (orientation === 'w' ? file === 0 : file === 7) { const r = document.createElement('span'); r.className = 'coord rank'; r.textContent = String(rank + 1); sq.appendChild(r); }
+        if (orientation === 'w' ? rank === 0 : rank === 7) { const f = document.createElement('span'); f.className = 'coord file'; f.textContent = FILES[file]; sq.appendChild(f); }
 
-      if (pc) {
-        const span = document.createElement('span');
-        const white = C.isWhite(pc);
-        const svgKey = (white ? 'w' : 'b') + pc.toUpperCase();
-        span.className = 'piece ' + (white ? 'white' : 'black');
-        span.style.opacity = '1'; span.style.pointerEvents = 'none';
-        span.innerHTML = (window.PIECE_SVG && window.PIECE_SVG[svgKey]) || '';
-        sq.appendChild(span);
+        if (pc) {
+          const span = document.createElement('span');
+          const white = C.isWhite(pc);
+          const svgKey = (white ? 'w' : 'b') + pc.toUpperCase();
+          span.className = 'piece ' + (white ? 'white' : 'black');
+          span.style.opacity = '1'; span.style.pointerEvents = 'none';
+          span.innerHTML = (window.PIECE_SVG && window.PIECE_SVG[svgKey]) || '';
+          sq.appendChild(span);
+        }
+
+        // klik
+        sq.addEventListener('click', () => onSquareClick(idx));
+        // drag
+        if (pc && C.colorOf(pc) === userColor && !gameOver && !aiThinking && game.turn === userColor) sq.setAttribute('draggable', 'true');
+        sq.addEventListener('dragstart', (e) => {
+          if (aiThinking || gameOver || game.turn !== userColor) { e.preventDefault(); return; }
+          const p = game.board[idx]; if (!p || C.colorOf(p) !== userColor) { e.preventDefault(); return; }
+          dragFrom = idx; try { e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {}
+        });
+        sq.addEventListener('dragover', (e) => e.preventDefault());
+        sq.addEventListener('drop', (e) => { e.preventDefault(); const from = dragFrom; dragFrom = null; if (from != null) tryMove(from, idx); });
+
+        frag.appendChild(sq);
+      } catch (err) {
+        console.error('gagal gambar kotak', idx, err);
+        // tetap tambahkan kotak kosong supaya papan selalu 64 kotak
+        if (!sq.className) sq.className = 'sq';
+        if (!sq.dataset.idx) sq.dataset.idx = idx;
+        frag.appendChild(sq);
       }
-
-      // klik
-      sq.addEventListener('click', () => onSquareClick(idx));
-      // drag
-      if (pc && C.colorOf(pc) === userColor && !gameOver && !aiThinking && game.turn === userColor) sq.setAttribute('draggable', 'true');
-      sq.addEventListener('dragstart', (e) => {
-        if (aiThinking || gameOver || game.turn !== userColor) { e.preventDefault(); return; }
-        const p = game.board[idx]; if (!p || C.colorOf(p) !== userColor) { e.preventDefault(); return; }
-        dragFrom = idx; try { e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {}
-      });
-      sq.addEventListener('dragover', (e) => e.preventDefault());
-      sq.addEventListener('drop', (e) => { e.preventDefault(); const from = dragFrom; dragFrom = null; if (from != null) tryMove(from, idx); });
-
-      boardEl.appendChild(sq);
     }
+    boardEl.replaceChildren(frag); // jangan innerHTML='' + append satu-satu
   }
 
   // simpan snapshot langkah terakhir untuk highlight
