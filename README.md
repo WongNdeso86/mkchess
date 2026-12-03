@@ -63,6 +63,7 @@ node tools/serve.js 8000
 
 ```sh
 node tools/test-chess.js
+node tools/test-view.js
 node tools/build-data.js
 ```
 
