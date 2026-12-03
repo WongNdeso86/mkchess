@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magnus Clone — main lawan Magnus Carlsen (data riil)</title>
+<style>
+  :root{--light:#f0d9b5;--dark:#b58863;--sel:#f6f669;--hint:#3a7d3a;--last:#cdd26a;--bg:#1e1e1e;--fg:#eee;--panel:#2a2a2a;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);}
+  header{padding:10px 16px;background:#111;display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+  header h1{font-size:16px;margin:0;font-weight:600;}
+  main{display:flex;gap:16px;padding:16px;flex-wrap:wrap;align-items:flex-start;}
+  .board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(80vw,560px);height:min(80vw,560px);border:3px solid #333;user-select:none;}
+  .sq{position:relative;display:flex;align-items:center;justify-content:center;font-size:min(8vw,44px);line-height:1;cursor:pointer;}
+  .sq.light{background:var(--light);color:#000;}
+  .sq.dark{background:var(--dark);color:#000;}
+  .sq.selected{outline:3px solid var(--sel);outline-offset:-3px;}
+  .sq.lastmove{box-shadow:inset 0 0 0 100px rgba(205,210,106,.45);}
+  .sq.hint::after{content:"";position:absolute;width:22%;height:22%;border-radius:50%;background:rgba(58,125,58,.55);}
+  .sq.hint.capture::after{width:90%;height:90%;border-radius:50%;background:transparent;border:4px solid rgba(58,125,58,.6);}
+  .sq .coord{position:absolute;font-size:9px;opacity:.55;pointer-events:none;}
+  .sq .coord.file{right:2px;bottom:1px;} .sq .coord.rank{left:2px;top:1px;}
+  .piece{pointer-events:none;color:#000;opacity:1;}
+  /* SOLID penuh: full white / full black, tidak transparan */
+  .piece.white{color:#fff;opacity:1;-webkit-text-stroke:1.2px #000;text-shadow:none;paint-order:stroke fill;}
+  .piece.black{color:#000;opacity:1;-webkit-text-stroke:1.2px #fff;text-shadow:none;paint-order:stroke fill;}
+  aside{background:var(--panel);padding:12px;border-radius:8px;min-width:280px;max-width:420px;flex:1;}
+  button{background:#3a3a3a;color:#eee;border:1px solid #555;border-radius:6px;padding:8px 12px;cursor:pointer;font-size:14px;}
+  button:hover{background:#4a4a4a;} button:disabled{opacity:.5;cursor:not-allowed;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;}
+  #status{font-weight:600;margin:8px 0;min-height:1.4em;}
+  #source{font-size:12px;color:#9ecbff;min-height:1.2em;margin-bottom:8px;word-break:break-word;}
+  #moves{max-height:240px;overflow:auto;background:#1a1a1a;border:1px solid #444;border-radius:6px;padding:8px;font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre-wrap;}
+  #fen{width:100%;font-family:ui-monospace,Consolas,monospace;font-size:11px;background:#1a1a1a;color:#ccc;border:1px solid #444;border-radius:6px;padding:6px;}
+  textarea{width:100%;height:120px;background:#1a1a1a;color:#ccc;border:1px solid #444;border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:11px;}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:50;}
+  .overlay .card{background:var(--panel);padding:24px;border-radius:12px;text-align:center;max-width:420px;}
+  .overlay h2{margin-top:0;}
+  .promo{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:60;}
+  .promo .card{background:var(--panel);padding:16px;border-radius:12px;display:flex;gap:10px;}
+  .promo button{font-size:32px;width:64px;height:64px;}
+  .note{font-size:12px;color:#bbb;margin-top:10px;line-height:1.5;}
+  .badge{font-size:11px;background:#333;border-radius:4px;padding:2px 6px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>♟️ Magnus Clone</h1>
+  <span class="badge" id="meta">memuat data…</span>
+</header>
+
+<div id="start" class="overlay">
+  <div class="card">
+    <h2>Main lawan Magnus Carlsen</h2>
+    <p>Lawan = <b>Magnus Kuat</b> yang memilih langkah dari database partai asli Magnus (langkah Magnus tertinggi, bias menang + hasil), dengan <b>engine kuat</b> sebagai fallback di luar data.</p>
+    <p>Kamu main <b>sisi lawan Magnus</b>. Pilih warnamu:</p>
+    <div class="row" style="justify-content:center">
+      <button id="chooseWhite">♔ Putih</button>
+      <button id="chooseBlack">♚ Hitam</button>
+      <button id="chooseRandom">🎲 Acak</button>
+    </div>
+    <p class="note">Tanpa jam. UI Indonesia. Offline.<br><b>Catatan kejujuran:</b> ini <i>retrieval persis langkah Magnus + engine kuat</i>, bukan Magnus sungguhan; tidak menjamin tak terkalahkan & tidak menjamin kekuatan penuh Magnus.</p>
+  </div>
+</div>
+
+<main>
+  <div id="board" class="board" aria-label="papan catur"></div>
+  <aside>
+    <div id="status">…</div>
+    <div id="source"></div>
+    <div class="row">
+      <button id="undo">↶ Undo</button>
+      <button id="reset">⟲ Reset</button>
+      <button id="resign">🏳️ Menyerah</button>
+      <button id="flip">🔁 Balik papan</button>
+    </div>
+    <div class="row">
+      <button id="newGame">🎮 Game baru (pilih warna)</button>
+      <button id="exportPgn">💾 Ekspor PGN</button>
+    </div>
+    <h3 style="margin:12px 0 4px">Daftar langkah</h3>
+    <div id="moves"></div>
+    <h3 style="margin:12px 0 4px">FEN</h3>
+    <input id="fen" readonly>
+    <h3 style="margin:12px 0 4px">PGN</h3>
+    <textarea id="pgn" readonly></textarea>
+    <p class="note" id="note"></p>
+  </aside>
+</main>
+
+<div id="promo" class="promo" style="display:none">
+  <div class="card">
+    <button data-promo="q">♛</button>
+    <button data-promo="r">♜</button>
+    <button data-promo="b">♝</button>
+    <button data-promo="n">♞</button>
+  </div>
+</div>
+
+<script src="chess.js"></script>
+<script src="data/magnus.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
