@@ -8,22 +8,22 @@ Chess board game **offline**, tanpa dependency, main lawan **Magnus Kuat** yang 
 - **Warna:** pilih Putih / Hitam / Acak tiap game
 - **Sumber langkah:** **hanya langkah Magnus** (bukan langkah lawan-lawannya)
 - **Subset data:** semua 4.314 game (2001–2022)
-- **Pemilihan langkah:** pilih langkah Magnus **tertinggi** (insting menang), dengan **bobot hasil naik + bonus menang**; `weight = count + 3·scoreSum + 2·wins`
-- **Fallback:** engine kuat buatan sendiri (**alpha-beta + iterative deepening + quiescence + transposition table + move ordering/killer/history + eval lebih baik**, depth 8 / time-capped 900ms)
+- **Pemilihan langkah:** kandidat langkah Magnus **dengan `count ≥ 3`**, dibuang kalau **blunder** (`bestCp - eval > 60cp`) atau tanpa eval Stockfish; `weight = count + 3·scoreSum + 2·wins`; `variation` default ON → **topK=3** acak berbobot; kalau `variation` OFF → bobot tertinggi; kalau kosong → Stockfish
+- **Fallback:** **Stockfish** (WASM single-thread lokal); jaga-jaga engine lama bawaan (alpha-beta + quiescence + TT + move ordering + eval, depth 8/900ms); kalau Stockfish gagal dimuat → **engine cadangan**
 - **Pembukaan:** repertoar pembukaan Magnus dari data (retrieval dari posisi awal)
-- **Kesulitan:** Magnus Kuat (retrieval + bias menang + engine kuat) — **catatan kejujuran di bawah**
+- **Kesulitan:** Magnus Kuat (retrieval + verifikasi Stockfish + fallback) — **catatan kejujuran di bawah**
 - **Output:** **web app lokal satu folder, HTML+JS + data JSON terproses, offline**
 - **Fitur papan:** langkah legal + hint, drag&drop + klik-klik, undo, reset, menyerah, daftar langkah PGN + ekspor, flip board, FEN
-- **Buah:** **solid penuh full black / full white, tidak transparan** (opacity 1, tanpa shadow transparan)
+- **Buah:** **SVG cburnett** solid putih/hitam, tidak transparan (opacity 1); kredit `PIECES-CREDIT.md`
 - **Waktu:** tanpa jam
 - **Bahasa UI:** Indonesia
 - **Batasan:** tidak ada (tetap offline, tanpa dependency eksternal)
 
 ## Catatan kejujuran
 
-Ini **"Magnus Kuat"**, **bukan Magnus Carlsen sungguhan**. Lawan memilih langkah dari **database partai historis Magnus**; kalau posisi tidak pernah dia hadapi, fallback ke **engine kuat**. **Tidak menjamin tak terkalahkan**, **tidak menjamin kekuatan penuh Magnus**, dan **tidak menjamin "persis Magnus" sungguhan** (retrieval-only + engine sederhana ≠ engine superkuat seperti Stockfish).
+Ini **"Magnus Kuat"**, **bukan Magnus Carlsen sungguhan**. Lawan memilih **langkah historis Magnus yang diverifikasi Stockfish**; kalau posisi tidak pernah dia hadapi, **Stockfish**. **Tidak menjamin tak terkalahkan**, **tidak menjamin kekuatan penuh Magnus**, dan **tidak menjamin "persis Magnus" sungguhan**.
 
-**Skor historis 64,8%** = rata-rata skor Magnus di **4.314 game** dataset ini; **bukan** kekuatan AI, **bukan** peluangmu kalah, dan **tidak bisa dinaikkan** untuk membuat lawan lebih kuat. Kekuatan AI berasal dari retrieval + engine kuat + bias menang + filter data.
+**Statistik historis Magnus 2001–2022 (bukan kekuatan AI):** skor rata-rata 64,8% di **4.314 game** dataset ini; **bukan** kekuatan AI, **bukan** peluangmu kalah, dan **tidak bisa dinaikkan** untuk membuat lawan lebih kuat.
 
 ## Struktur
 
@@ -32,12 +32,17 @@ magnus-clone/
   index.html
   app.js                # logika game + UI + AI Magnus Kuat
   chess.js              # engine catur standar + engine kuat (tanpa dependency)
-  data/magnus.json
-  data/magnus.js
+  stockfish-client.js   # bungkus Web Worker Stockfish WASM (single-thread)
+  select-move.js        # fungsi murni selectMove
+  pieces.js             # 12 buah catur SVG inline (cburnett)
+  engine/               # Stockfish WASM lokal + LICENSE
+  data/magnus.json      # data terproses padat (fetch)
   tools/build-data.js
   tools/test-chess.js
   tools/serve.js
   README.md
+  LICENSE
+  PIECES-CREDIT.md
 ```
 
 ## Menjalankan
@@ -48,10 +53,7 @@ Data sudah diproses. Bangun ulang dari CSV sumber (`../extracted/csv/csv/`):
 node tools/build-data.js
 ```
 
-### Opsi A: buka file langsung
-Klik dua kali `index.html` (data dimuat via `<script src="data/magnus.js">`).
-
-### Opsi B: server lokal offline
+**Harus lewat server lokal.** `file://` (dobel-klik) **TIDAK didukung** karena **Web Worker + WASM + fetch**.
 ```sh
 node tools/serve.js 8000
 # buka http://localhost:8000/
@@ -64,7 +66,7 @@ node tools/test-chess.js
 node tools/build-data.js
 ```
 
-`test-chess.js` mencakup perft, SAN, rokade, en-passant, promosi, FEN roundtrip, UCI, **engine kuat returns legal move**, **mate-in-1**. `build-data.js` mencetak total + mismatch replay (`mismatchBoard/Uci/San/Turn`). Browser lokal dicek: no console error, `.piece.white`/`.piece.black` 16+16, `opacity=1`.
+`test-chess.js` mencakup perft, SAN, rokade, en-passant, promosi, FEN roundtrip, UCI, **engine kuat returns legal move**, **mate-in-1**. `build-data.js` mencetak total + mismatch replay (`mismatchBoard/Uci/San/Turn`). Browser lokal dicek: no console error, `.piece svg` 32 + `.piece.white`/`.piece.black` 16+16, `opacity=1`.
 
 ## Kredit & Lisensi
 

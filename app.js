@@ -386,7 +386,7 @@
     }
     const m = DATA.meta || {};
     el('meta').textContent = 'data: ' + (m.totalGames || 0) + ' game, ' + (m.totalMagnusMoves || 0) + ' langkah Magnus, ' + (m.uniquePositions || 0) + ' posisi unik';
-    el('note').textContent = 'Catatan kejujuran: "Magnus Kuat" = langkah historis Magnus yang diverifikasi Stockfish + Stockfish saat di luar data; bukan Magnus asli; tidak ada jaminan tak terkalahkan. Skor historis 64,8% = statistik dataset (bukan kekuatan AI). Data: ' + (m.source || 'Carlsen CSV/PGN') + '.';
+    el('note').textContent = 'Catatan kejujuran: "Magnus Kuat" = langkah historis Magnus yang diverifikasi Stockfish + Stockfish saat di luar data; bukan Magnus asli; tidak ada jaminan tak terkalahkan. Statistik historis Magnus 2001–2022 (bukan kekuatan AI): skor rata-rata ' + (m.magnusScorePct != null ? m.magnusScorePct + '%' : '—') + ' di dataset ini, bukan peluangmu kalah & tidak bisa dinaikkan. Data: ' + (m.source || 'Carlsen CSV/PGN') + '.';
     render();
     // Stockfish lokal (WASM single-thread). Kalau gagal, pakai engine cadangan.
     if (window.SF) {
